@@ -165,6 +165,9 @@ t120 l4 o3 e c g e
           if (ch === "r") {
             i++;
             let thisLen = defaultLen;
+            let dotted = false;
+            
+            // 숫자 파싱
             if (i < mml.length && /[0-9]/.test(mml[i])) {
               let num = "";
               while (i < mml.length && /[0-9]/.test(mml[i])) {
@@ -172,7 +175,16 @@ t120 l4 o3 e c g e
               }
               if (num) thisLen = parseInt(num, 10);
             }
-            const noteDuration = (60 / tempo) * (4 / thisLen);
+            
+            // 점음표 확인
+            if (i < mml.length && mml[i] === ".") {
+              dotted = true;
+              i++;
+            }
+            
+            let noteDuration = (60 / tempo) * (4 / thisLen);
+            if (dotted) noteDuration *= 1.5; // 점음표는 1.5배
+            
             scheduleTime += noteDuration;
             continue;
           }
@@ -182,7 +194,7 @@ t120 l4 o3 e c g e
             const noteChar = ch;
             i++;
 
-            // 반음 올림(#) 또는 내림(-)
+            // 반음 올림(#, +) 또는 내림(-)
             let accidental = 0;
             if (i < mml.length && (mml[i] === "#" || mml[i] === "+")) {
               accidental = 1;
@@ -192,14 +204,22 @@ t120 l4 o3 e c g e
               i++;
             }
 
-            // 음 길이
+            // 음 길이 - 숫자가 연속으로 나올 때까지 모두 읽기
             let thisLen = defaultLen;
+            let dotted = false;
+            
             if (i < mml.length && /[0-9]/.test(mml[i])) {
               let num = "";
               while (i < mml.length && /[0-9]/.test(mml[i])) {
                 num += mml[i++];
               }
               if (num) thisLen = parseInt(num, 10);
+            }
+            
+            // 점음표 확인
+            if (i < mml.length && mml[i] === ".") {
+              dotted = true;
+              i++;
             }
 
             // 주파수 계산
@@ -214,7 +234,8 @@ t120 l4 o3 e c g e
               }
 
               // 음 길이 계산
-              const noteDuration = (60 / tempo) * (4 / thisLen);
+              let noteDuration = (60 / tempo) * (4 / thisLen);
+              if (dotted) noteDuration *= 1.5; // 점음표는 1.5배
 
               events.push({
                 time: scheduleTime,
@@ -227,7 +248,7 @@ t120 l4 o3 e c g e
             continue;
           }
 
-          // 기타 문자는 무시
+          // 기타 문자는 무시 (화음 표기 등)
           i++;
         }
 
@@ -238,148 +259,228 @@ t120 l4 o3 e c g e
        * 악기별 음색 생성 함수
        */
       function createInstrumentSound(audioContext, frequency, startTime, duration, instrumentType) {
-        const masterGain = audioContext.createGain();
-        
-        switch(instrumentType) {
-          case 'piano':
-            // 피아노: 기본 사인파 + 고조파
-            const pianoOsc1 = audioContext.createOscillator();
-            const pianoOsc2 = audioContext.createOscillator();
-            const pianoOsc3 = audioContext.createOscillator();
-            const pianoGain1 = audioContext.createGain();
-            const pianoGain2 = audioContext.createGain();
-            const pianoGain3 = audioContext.createGain();
+        try {
+          const masterGain = audioContext.createGain();
+          masterGain.gain.setValueAtTime(0.35, startTime);
+          
+          const nodes = [masterGain];
+          
+          switch(instrumentType) {
+            case 'piano': {
+              // 피아노: 매우 강한 초기 어택 + 즉각적인 감쇠 (해머로 치는 느낌)
+              const osc1 = audioContext.createOscillator();
+              const osc2 = audioContext.createOscillator();
+              const osc3 = audioContext.createOscillator();
+              const osc4 = audioContext.createOscillator();
+              const gain1 = audioContext.createGain();
+              const gain2 = audioContext.createGain();
+              const gain3 = audioContext.createGain();
+              const gain4 = audioContext.createGain();
+              
+              osc1.type = 'sine';
+              osc2.type = 'sine';
+              osc3.type = 'sine';
+              osc4.type = 'triangle';
+              
+              osc1.frequency.setValueAtTime(frequency, startTime);
+              osc2.frequency.setValueAtTime(frequency * 2, startTime);
+              osc3.frequency.setValueAtTime(frequency * 4, startTime);
+              osc4.frequency.setValueAtTime(frequency * 6, startTime);
+              
+              // 피아노 특유의 순간적인 강한 타격음 후 빠른 decay
+              gain1.gain.setValueAtTime(0.8, startTime);
+              gain1.gain.exponentialRampToValueAtTime(0.3, startTime + 0.02); // 매우 빠른 초기 감쇠
+              gain1.gain.exponentialRampToValueAtTime(0.01, startTime + Math.max(0.15, duration * 1.2));
+              
+              gain2.gain.setValueAtTime(0.4, startTime);
+              gain2.gain.exponentialRampToValueAtTime(0.01, startTime + Math.max(0.12, duration));
+              
+              gain3.gain.setValueAtTime(0.2, startTime);
+              gain3.gain.exponentialRampToValueAtTime(0.01, startTime + Math.max(0.1, duration * 0.7));
+              
+              gain4.gain.setValueAtTime(0.1, startTime);
+              gain4.gain.exponentialRampToValueAtTime(0.01, startTime + Math.max(0.08, duration * 0.5));
+              
+              osc1.connect(gain1).connect(masterGain);
+              osc2.connect(gain2).connect(masterGain);
+              osc3.connect(gain3).connect(masterGain);
+              osc4.connect(gain4).connect(masterGain);
+              
+              const stopTime = startTime + duration + 0.3;
+              osc1.start(startTime);
+              osc2.start(startTime);
+              osc3.start(startTime);
+              osc4.start(startTime);
+              osc1.stop(stopTime);
+              osc2.stop(stopTime);
+              osc3.stop(stopTime);
+              osc4.stop(stopTime);
+              
+              nodes.push(osc1, osc2, osc3, osc4, gain1, gain2, gain3, gain4);
+              break;
+            }
             
-            pianoOsc1.type = 'sine';
-            pianoOsc2.type = 'sine';
-            pianoOsc3.type = 'sine';
-            pianoOsc1.frequency.setValueAtTime(frequency, startTime);
-            pianoOsc2.frequency.setValueAtTime(frequency * 2, startTime);
-            pianoOsc3.frequency.setValueAtTime(frequency * 3, startTime);
+            case 'lute': {
+              // 류트: 부드럽고 따뜻한 현 튕김 + 긴 여운 (나무 몸통 공명)
+              const osc1 = audioContext.createOscillator();
+              const osc2 = audioContext.createOscillator();
+              const osc3 = audioContext.createOscillator();
+              const gain1 = audioContext.createGain();
+              const gain2 = audioContext.createGain();
+              const gain3 = audioContext.createGain();
+              const filter = audioContext.createBiquadFilter();
+              
+              osc1.type = 'triangle';
+              osc2.type = 'sine';
+              osc3.type = 'sine';
+              
+              osc1.frequency.setValueAtTime(frequency, startTime);
+              osc2.frequency.setValueAtTime(frequency * 2.02, startTime); // 약간 디튠으로 공명감
+              osc3.frequency.setValueAtTime(frequency * 0.5, startTime); // 낮은 저음 공명
+              
+              // 로우패스 필터로 둥글고 따뜻한 톤
+              filter.type = 'lowpass';
+              filter.frequency.setValueAtTime(frequency * 5, startTime);
+              filter.Q.setValueAtTime(0.5, startTime); // 부드러운 필터링
+              
+              // 류트의 튕기는 어택 후 긴 서스테인
+              gain1.gain.setValueAtTime(0.6, startTime);
+              gain1.gain.linearRampToValueAtTime(0.45, startTime + 0.06); // 부드러운 초기 감쇠
+              gain1.gain.exponentialRampToValueAtTime(0.01, startTime + Math.max(0.4, duration * 2.5));
+              
+              gain2.gain.setValueAtTime(0.25, startTime);
+              gain2.gain.exponentialRampToValueAtTime(0.01, startTime + Math.max(0.35, duration * 2.2));
+              
+              gain3.gain.setValueAtTime(0.15, startTime);
+              gain3.gain.exponentialRampToValueAtTime(0.01, startTime + Math.max(0.3, duration * 2));
+              
+              osc1.connect(gain1).connect(filter).connect(masterGain);
+              osc2.connect(gain2).connect(filter);
+              osc3.connect(gain3).connect(filter);
+              
+              const stopTime = startTime + duration + 0.5;
+              osc1.start(startTime);
+              osc2.start(startTime);
+              osc3.start(startTime);
+              osc1.stop(stopTime);
+              osc2.stop(stopTime);
+              osc3.stop(stopTime);
+              
+              nodes.push(osc1, osc2, osc3, gain1, gain2, gain3, filter);
+              break;
+            }
             
-            pianoGain1.gain.setValueAtTime(0.4, startTime);
-            pianoGain2.gain.setValueAtTime(0.2, startTime);
-            pianoGain3.gain.setValueAtTime(0.1, startTime);
+            case 'mandolin': {
+              // 만돌린: 밝고 쨍한 금속성 + 매우 빠른 감쇠
+              const osc1 = audioContext.createOscillator();
+              const osc2 = audioContext.createOscillator();
+              const osc3 = audioContext.createOscillator();
+              const gain1 = audioContext.createGain();
+              const gain2 = audioContext.createGain();
+              const gain3 = audioContext.createGain();
+              const filter = audioContext.createBiquadFilter();
+              
+              osc1.type = 'sawtooth';
+              osc2.type = 'square';
+              osc3.type = 'sawtooth';
+              
+              osc1.frequency.setValueAtTime(frequency, startTime);
+              osc2.frequency.setValueAtTime(frequency * 1.98, startTime); // 디튠으로 코러스 효과
+              osc3.frequency.setValueAtTime(frequency * 3, startTime); // 높은 배음으로 밝은 톤
+              
+              // 밴드패스 필터로 중고음역 강조 (금속성) - Q값 낮춰서 볼륨 확보
+              filter.type = 'bandpass';
+              filter.frequency.setValueAtTime(frequency * 3.5, startTime);
+              filter.Q.setValueAtTime(3, startTime); // Q값 낮춰서 더 많은 주파수 통과
+              
+              // 만돌린의 짧고 날카로운 플럭 사운드 - 볼륨 크게 증가
+              gain1.gain.setValueAtTime(0.9, startTime); // 0.5 -> 0.9
+              gain1.gain.exponentialRampToValueAtTime(0.01, startTime + Math.max(0.1, duration * 0.7));
+              
+              gain2.gain.setValueAtTime(0.6, startTime); // 0.3 -> 0.6
+              gain2.gain.exponentialRampToValueAtTime(0.01, startTime + Math.max(0.09, duration * 0.6));
+              
+              gain3.gain.setValueAtTime(0.4, startTime); // 0.2 -> 0.4
+              gain3.gain.exponentialRampToValueAtTime(0.01, startTime + Math.max(0.08, duration * 0.5));
+              
+              osc1.connect(gain1).connect(filter).connect(masterGain);
+              osc2.connect(gain2).connect(filter).connect(masterGain);
+              osc3.connect(gain3).connect(filter).connect(masterGain);
+              
+              const stopTime = startTime + duration + 0.15;
+              osc1.start(startTime);
+              osc2.start(startTime);
+              osc3.start(startTime);
+              osc1.stop(stopTime);
+              osc2.stop(stopTime);
+              osc3.stop(stopTime);
+              
+              nodes.push(osc1, osc2, osc3, gain1, gain2, gain3, filter);
+              break;
+            }
             
-            // 피아노 특유의 빠른 감쇠
-            pianoGain1.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
-            pianoGain2.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
-            pianoGain3.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
-            
-            pianoOsc1.connect(pianoGain1).connect(masterGain);
-            pianoOsc2.connect(pianoGain2).connect(masterGain);
-            pianoOsc3.connect(pianoGain3).connect(masterGain);
-            
-            pianoOsc1.start(startTime);
-            pianoOsc2.start(startTime);
-            pianoOsc3.start(startTime);
-            pianoOsc1.stop(startTime + duration);
-            pianoOsc2.stop(startTime + duration);
-            pianoOsc3.stop(startTime + duration);
-            
-            return { nodes: [pianoOsc1, pianoOsc2, pianoOsc3, pianoGain1, pianoGain2, pianoGain3, masterGain], masterGain };
-            
-          case 'lute':
-            // 류트: 삼각파 + 약간의 배음
-            const luteOsc1 = audioContext.createOscillator();
-            const luteOsc2 = audioContext.createOscillator();
-            const luteGain1 = audioContext.createGain();
-            const luteGain2 = audioContext.createGain();
-            
-            luteOsc1.type = 'triangle';
-            luteOsc2.type = 'sine';
-            luteOsc1.frequency.setValueAtTime(frequency, startTime);
-            luteOsc2.frequency.setValueAtTime(frequency * 2, startTime);
-            
-            luteGain1.gain.setValueAtTime(0.5, startTime);
-            luteGain2.gain.setValueAtTime(0.15, startTime);
-            
-            // 류트 특유의 중간 감쇠
-            luteGain1.gain.exponentialRampToValueAtTime(0.001, startTime + duration * 1.2);
-            luteGain2.gain.exponentialRampToValueAtTime(0.001, startTime + duration * 1.2);
-            
-            luteOsc1.connect(luteGain1).connect(masterGain);
-            luteOsc2.connect(luteGain2).connect(masterGain);
-            
-            luteOsc1.start(startTime);
-            luteOsc2.start(startTime);
-            luteOsc1.stop(startTime + duration * 1.2);
-            luteOsc2.stop(startTime + duration * 1.2);
-            
-            return { nodes: [luteOsc1, luteOsc2, luteGain1, luteGain2, masterGain], masterGain };
-            
-          case 'mandolin':
-            // 만돌린: 밝고 명확한 톤 (사각파 + 삼각파)
-            const mandoOsc1 = audioContext.createOscillator();
-            const mandoOsc2 = audioContext.createOscillator();
-            const mandoGain1 = audioContext.createGain();
-            const mandoGain2 = audioContext.createGain();
-            const mandoFilter = audioContext.createBiquadFilter();
-            
-            mandoOsc1.type = 'square';
-            mandoOsc2.type = 'triangle';
-            mandoOsc1.frequency.setValueAtTime(frequency, startTime);
-            mandoOsc2.frequency.setValueAtTime(frequency, startTime);
-            
-            mandoFilter.type = 'lowpass';
-            mandoFilter.frequency.setValueAtTime(frequency * 4, startTime);
-            
-            mandoGain1.gain.setValueAtTime(0.2, startTime);
-            mandoGain2.gain.setValueAtTime(0.3, startTime);
-            
-            // 만돌린의 빠른 트레몰로 효과 시뮬레이션
-            mandoGain1.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
-            mandoGain2.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
-            
-            mandoOsc1.connect(mandoGain1).connect(mandoFilter);
-            mandoOsc2.connect(mandoGain2).connect(mandoFilter);
-            mandoFilter.connect(masterGain);
-            
-            mandoOsc1.start(startTime);
-            mandoOsc2.start(startTime);
-            mandoOsc1.stop(startTime + duration);
-            mandoOsc2.stop(startTime + duration);
-            
-            return { nodes: [mandoOsc1, mandoOsc2, mandoGain1, mandoGain2, mandoFilter, masterGain], masterGain };
-            
-          case 'violin':
-            // 바이올린: 톱니파 + 풍부한 배음
-            const violinOsc1 = audioContext.createOscillator();
-            const violinOsc2 = audioContext.createOscillator();
-            const violinGain1 = audioContext.createGain();
-            const violinGain2 = audioContext.createGain();
-            const violinFilter = audioContext.createBiquadFilter();
-            
-            violinOsc1.type = 'sawtooth';
-            violinOsc2.type = 'sine';
-            violinOsc1.frequency.setValueAtTime(frequency, startTime);
-            violinOsc2.frequency.setValueAtTime(frequency * 2, startTime);
-            
-            violinFilter.type = 'lowpass';
-            violinFilter.frequency.setValueAtTime(frequency * 6, startTime);
-            violinFilter.Q.setValueAtTime(1, startTime);
-            
-            // 바이올린 특유의 부드러운 어택
-            violinGain1.gain.setValueAtTime(0, startTime);
-            violinGain1.gain.linearRampToValueAtTime(0.3, startTime + 0.05);
-            violinGain1.gain.setValueAtTime(0.3, startTime + duration - 0.1);
-            violinGain1.gain.linearRampToValueAtTime(0.001, startTime + duration);
-            
-            violinGain2.gain.setValueAtTime(0, startTime);
-            violinGain2.gain.linearRampToValueAtTime(0.15, startTime + 0.05);
-            violinGain2.gain.setValueAtTime(0.15, startTime + duration - 0.1);
-            violinGain2.gain.linearRampToValueAtTime(0.001, startTime + duration);
-            
-            violinOsc1.connect(violinGain1).connect(violinFilter);
-            violinOsc2.connect(violinGain2).connect(violinFilter);
-            violinFilter.connect(masterGain);
-            
-            violinOsc1.start(startTime);
-            violinOsc2.start(startTime);
-            violinOsc1.stop(startTime + duration);
-            violinOsc2.stop(startTime + duration);
-            
-            return { nodes: [violinOsc1, violinOsc2, violinGain1, violinGain2, violinFilter, masterGain], masterGain };
+            case 'violin': {
+              // 바이올린: 활로 긋는 지속음 (부드러운 어택과 긴 서스테인)
+              const osc1 = audioContext.createOscillator();
+              const osc2 = audioContext.createOscillator();
+              const osc3 = audioContext.createOscillator();
+              const gain1 = audioContext.createGain();
+              const gain2 = audioContext.createGain();
+              const gain3 = audioContext.createGain();
+              const filter = audioContext.createBiquadFilter();
+              
+              osc1.type = 'sawtooth';
+              osc2.type = 'sawtooth';
+              osc3.type = 'sine';
+              
+              osc1.frequency.setValueAtTime(frequency, startTime);
+              osc2.frequency.setValueAtTime(frequency * 2.005, startTime); // 약간 디튠
+              osc3.frequency.setValueAtTime(frequency * 3, startTime);
+              
+              filter.type = 'lowpass';
+              filter.frequency.setValueAtTime(frequency * 10, startTime);
+              filter.Q.setValueAtTime(2.5, startTime);
+              
+              const attackTime = Math.min(0.08, duration * 0.25);
+              const releaseTime = Math.min(0.12, duration * 0.35);
+              
+              // 바이올린의 느린 어택과 긴 서스테인
+              gain1.gain.setValueAtTime(0.01, startTime);
+              gain1.gain.exponentialRampToValueAtTime(0.4, startTime + attackTime);
+              gain1.gain.setValueAtTime(0.4, startTime + duration - releaseTime);
+              gain1.gain.exponentialRampToValueAtTime(0.01, startTime + duration);
+              
+              gain2.gain.setValueAtTime(0.01, startTime);
+              gain2.gain.exponentialRampToValueAtTime(0.18, startTime + attackTime);
+              gain2.gain.setValueAtTime(0.18, startTime + duration - releaseTime);
+              gain2.gain.exponentialRampToValueAtTime(0.01, startTime + duration);
+              
+              gain3.gain.setValueAtTime(0.01, startTime);
+              gain3.gain.exponentialRampToValueAtTime(0.1, startTime + attackTime);
+              gain3.gain.setValueAtTime(0.1, startTime + duration - releaseTime);
+              gain3.gain.exponentialRampToValueAtTime(0.01, startTime + duration);
+              
+              osc1.connect(gain1).connect(filter).connect(masterGain);
+              osc2.connect(gain2).connect(filter);
+              osc3.connect(gain3).connect(filter);
+              
+              const stopTime = startTime + duration + 0.15;
+              osc1.start(startTime);
+              osc2.start(startTime);
+              osc3.start(startTime);
+              osc1.stop(stopTime);
+              osc2.stop(stopTime);
+              osc3.stop(stopTime);
+              
+              nodes.push(osc1, osc2, osc3, gain1, gain2, gain3, filter);
+              break;
+            }
+          }
+          
+          return { nodes, masterGain };
+        } catch (error) {
+          console.error("악기 사운드 생성 에러:", error);
+          return null;
         }
       }
 
@@ -392,7 +493,7 @@ t120 l4 o3 e c g e
           stopAllSounds();
 
           // AudioContext 생성
-          if (!audioContext) {
+          if (!audioContext || audioContext.state === 'closed') {
             audioContext = new (window.AudioContext || window.webkitAudioContext)();
           }
           
@@ -421,41 +522,59 @@ t120 l4 o3 e c g e
 
           const allEvents = [...events1, ...events2, ...events3];
 
+          console.log("🎵 재생 시작:", allEvents.length, "개 이벤트");
+          console.log("파싱 결과 - 멜로디:", events1.length, "화음1:", events2.length, "화음2:", events3.length);
+          
+          if (allEvents.length === 0) {
+            alert("파싱된 음표가 없습니다. MML 코드를 확인해주세요.");
+            return;
+          }
+
+          // 다이나믹 컴프레서 생성 (음 왜곡 방지)
+          const compressor = audioContext.createDynamicsCompressor();
+          compressor.threshold.setValueAtTime(-30, baseTime); // -20 -> -30 (더 부드럽게)
+          compressor.knee.setValueAtTime(40, baseTime); // 30 -> 40
+          compressor.ratio.setValueAtTime(8, baseTime); // 12 -> 8 (덜 공격적으로)
+          compressor.attack.setValueAtTime(0.005, baseTime);
+          compressor.release.setValueAtTime(0.25, baseTime);
+          compressor.connect(audioContext.destination);
+
           // 오실레이터 생성 및 스케줄링
-          allEvents.forEach((evt) => {
-            const { nodes, masterGain } = createInstrumentSound(
-              audioContext, 
-              evt.frequency, 
-              evt.time, 
-              evt.duration, 
-              instrumentType
-            );
+          let successCount = 0;
+          allEvents.forEach((evt, index) => {
+            try {
+              const result = createInstrumentSound(
+                audioContext, 
+                evt.frequency, 
+                evt.time, 
+                evt.duration, 
+                instrumentType
+              );
 
-            masterGain.connect(audioContext.destination);
-
-            // 활성 노드 추적
-            nodes.forEach(node => {
-              activeNodes.push(node);
-            });
-
-            // 재생 완료 후 노드 제거
-            const firstOsc = nodes[0];
-            if (firstOsc && firstOsc.onended !== undefined) {
-              firstOsc.onended = () => {
-                nodes.forEach(node => {
-                  const index = activeNodes.indexOf(node);
-                  if (index > -1) {
-                    activeNodes.splice(index, 1);
-                  }
-                });
-              };
+              if (result && result.masterGain) {
+                result.masterGain.connect(compressor); // destination 대신 compressor로
+                
+                // 활성 노드 추적
+                if (result.nodes) {
+                  result.nodes.forEach(node => {
+                    activeNodes.push(node);
+                  });
+                }
+                activeNodes.push(compressor); // 컴프레서도 추적
+                
+                successCount++;
+              }
+            } catch (err) {
+              console.error(`이벤트 ${index} 생성 실패:`, err);
             }
           });
 
-          console.log("🎵 재생 시작:", allEvents.length, "개 이벤트");
+          console.log(`✅ ${successCount}/${allEvents.length} 이벤트 재생 스케줄 완료`);
+          console.log("AudioContext 상태:", audioContext.state);
+          
         } catch (error) {
           console.error("❌ 재생 중 에러:", error);
-          alert("재생 중 오류가 발생했습니다.");
+          alert("재생 중 오류가 발생했습니다: " + error.message);
         }
       }
 
